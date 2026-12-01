@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小红书 User ID → cURL</title>
+<style>
+  :root { color-scheme: light dark; --bg:#0f1115; --card:#171a21; --line:#2a2f3a; --text:#e8eaf0; --muted:#9aa3b2; --accent:#ff2442; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:radial-gradient(1200px 600px at 20% -10%, #2a1320 0%, var(--bg) 55%); color:var(--text); font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+  .wrap { width:min(980px, 94vw); margin:40px auto 80px; }
+  h1 { font-size:26px; margin:0 0 6px; letter-spacing:.2px; }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  .card { background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.015)); border:1px solid var(--line); border-radius:16px; padding:20px; box-shadow:0 20px 60px rgba(0,0,0,.25); }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:720px){ .grid{grid-template-columns:1fr} }
+  label { display:block; color:var(--muted); font-size:12px; margin:0 0 6px; }
+  input { width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--line); background:#0f131a; color:var(--text); outline:none; font:inherit; }
+  input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(255,36,66,.15); }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
+  button { border:0; border-radius:10px; padding:10px 16px; font:inherit; font-weight:600; cursor:pointer; color:#fff; background:var(--accent); }
+  button.secondary { background:#252a35; color:var(--text); }
+  button:disabled { opacity:.55; cursor:not-allowed; }
+  .status { min-height:20px; margin-top:12px; color:var(--muted); font-size:13px; }
+  .status.err { color:#ff7b8c; }
+  .block { margin-top:18px; }
+  .block-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
+  .block-head h2 { font-size:14px; margin:0; color:#cfd5e2; }
+  .hint { color:var(--muted); font-size:12px; margin:0 0 8px; }
+  pre { margin:0; padding:14px; background:#0b0e14; border:1px solid var(--line); border-radius:12px; overflow:auto; max-height:320px; font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:#c9d1d9; white-space:pre-wrap; word-break:break-all; }
+  .copy { padding:6px 10px; font-size:12px; background:#252a35; color:var(--text); }
+  .result { margin-top:12px; display:none; }
+  .result.show { display:block; }
+  .search-row { display:flex; gap:10px; margin-top:10px; }
+  .search-row input { flex:1; }
+  .search-results { display:grid; gap:8px; margin-top:12px; max-height:360px; overflow-y:auto; }
+  .search-results:empty { display:none; }
+  .user-card { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:#0f131a; cursor:pointer; }
+  .user-card:hover { border-color:var(--accent); }
+  .user-card .meta { color:var(--muted); font-size:12px; word-break:break-all; }
+  .pill { display:inline-block; padding:4px 9px; border-radius:999px; background:#202633; color:#cfd5e2; font-size:12px; margin-right:6px; }
+  .ok { color:#5eead4; } .bad { color:#ff7b8c; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>小红书 User ID → cURL</h1>
+  <p class="sub">本地无浏览器签名服务。输入 user_id，或按小红书号搜索用户，生成可执行的本地代理 cURL，以及带 X-s / X-t / X-S-Common 的直连模板。</p>
+
+  <div class="card">
+    <div class="grid">
+      <div>
+        <label>user_id</label>
+        <input id="userId" placeholder="5d35112f000000001203b85e" autocomplete="off" spellcheck="false">
+      </div>
+      <div>
+        <label>xsec_token（可选）</label>
+        <input id="xsecToken" placeholder="ABjKcq3-..." autocomplete="off" spellcheck="false">
+      </div>
+      <div>
+        <label>xsec_source</label>
+        <input id="xsecSource" value="pc_user" autocomplete="off" spellcheck="false">
+      </div>
+      <div>
+        <label>请求方式</label>
+        <input value="GET /api/sns/web/v1/user/otherinfo" disabled>
+      </div>
+    </div>
+
+    <div class="block">
+      <div class="block-head">
+        <h2>按小红书号搜索用户</h2>
+      </div>
+      <p class="hint">输入小红书号（例如 847449374）或昵称，点击搜索结果会自动填入 user_id 和 xsec_token。</p>
+      <div class="search-row">
+        <input id="redId" placeholder="小红书号 / 昵称" autocomplete="off" spellcheck="false">
+        <button id="searchUser" class="secondary">搜索用户</button>
+      </div>
+      <div id="searchResults" class="search-results"></div>
+    </div>
+
+    <div class="actions">
+      <button id="gen">生成 cURL</button>
+      <button id="run" class="secondary">直接请求并查看</button>
+    </div>
+    <div id="status" class="status"></div>
+
+    <div class="block">
+      <div class="block-head">
+        <h2>可执行：走本地代理</h2>
+        <button class="copy" data-copy="localCurl">复制</button>
+      </div>
+      <p class="hint">这条命令直接请求本机 18080，Cookie 和 X-S-Common 都在服务端，不会出现在命令里。</p>
+      <pre id="localCurl">等待生成…</pre>
+    </div>
+
+    <div class="block">
+      <div class="block-head">
+        <h2>直连小红书：已带本地 Cookie</h2>
+        <button class="copy" data-copy="directCurl">复制</button>
+      </div>
+      <p class="hint">X-s / X-t / X-S-Common 和本地会话 Cookie 已生成。Cookie 只在本机页面显示，不要截图或外发。</p>
+      <pre id="directCurl">等待生成…</pre>
+    </div>
+
+    <div id="result" class="result">
+      <div class="block-head"><h2>请求结果</h2></div>
+      <div id="resultMeta" style="margin-bottom:8px"></div>
+      <pre id="resultBody"></pre>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const shq = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
+
+function buildPath() {
+  const uid = $('userId').value.trim();
+  if (!uid) throw new Error('请输入 user_id');
+  if (!/^[0-9a-f]{24}$/i.test(uid)) throw new Error('user_id 应为 24 位十六进制');
+  const token = $('xsecToken').value.trim();
+  const source = $('xsecSource').value.trim() || 'pc_user';
+  const q = new URLSearchParams();
+  q.set('target_user_id', uid);
+  q.set('xsec_token', token);
+  q.set('xsec_source', source);
+  return '/api/sns/web/v1/user/otherinfo?' + q.toString();
+}
+
+function setStatus(text, isErr=false) {
+  const el = $('status');
+  el.textContent = text;
+  el.className = 'status' + (isErr ? ' err' : '');
+}
+
+function localCurl(path) {
+  const payload = JSON.stringify({ path, body: '' });
+  return [
+    "curl -s -X POST 'http://127.0.0.1:18080/proxy' \\",
+    "  -H 'Content-Type: application/json' \\",
+    '  -d ' + shq(payload)
+  ].join('\n');
+}
+
+function directCurl(path, sig, userId, source) {
+  const ref = 'https://www.xiaohongshu.com/user/profile/' + userId;
+  return [
+    'curl ' + shq('https://edith.xiaohongshu.com' + path) + ' \\',
+    "  -H 'Accept: application/json, text/plain, */*' \\",
+    '  -H ' + shq('Referer: ' + ref) + ' \\',
+    "  -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36' \\",
+    '  -H ' + shq('X-s: ' + sig['X-s']) + ' \\',
+    '  -H ' + shq('X-t: ' + sig['X-t']) + ' \\',
+    '  -H ' + shq('X-S-Common: ' + sig['X-S-Common']) + ' \\',
+    '  -H ' + shq('Cookie: ' + sig['Cookie'])
+  ].join('\n');
+}
+
+async function searchUsers() {
+  const keyword = $('redId').value.trim();
+  if (!keyword) {
+    setStatus('请输入小红书号或昵称', true);
+    return;
+  }
+  $('searchUser').disabled = true;
+  setStatus('正在搜索用户…');
+  try {
+    const res = await fetch('/search-user', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keyword })
+    });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error || '搜索失败');
+    if (out.success === false) throw new Error(out.msg || '搜索失败');
+    const users = out.users || [];
+    renderUsers(users);
+    if (!users.length) {
+      setStatus('没有找到用户。可能是小红书号有误，或该用户不允许被搜索。', true);
+    } else {
+      setStatus(`找到 ${users.length} 个用户，点击结果填入 user_id 和 xsec_token。`);
+    }
+  } catch (e) {
+    setStatus(String(e.message || e), true);
+  } finally {
+    $('searchUser').disabled = false;
+  }
+}
+
+function renderUsers(users) {
+  const box = $('searchResults');
+  box.innerHTML = '';
+  for (const u of users) {
+    const card = document.createElement('div');
+    card.className = 'user-card';
+    const info = document.createElement('div');
+    info.innerHTML =
+      '<strong>' + escapeHtml(u.name || '(未命名)') + '</strong>' +
+      '<div class="meta">小红书号 ' + escapeHtml(u.red_id || '-') +
+      ' · 粉丝 ' + escapeHtml(u.fans ?? '0') +
+      ' · ' + escapeHtml(u.id || '') +
+      (u.exact ? ' · <span class="ok">精确匹配</span>' : '') + '</div>';
+    const action = document.createElement('span');
+    action.className = 'pill';
+    action.textContent = '选择';
+    card.append(info, action);
+    card.addEventListener('click', () => selectUser(u));
+    box.appendChild(card);
+  }
+}
+
+function selectUser(u) {
+  $('userId').value = u.id || '';
+  $('xsecToken').value = u.xsec_token || '';
+  $('xsecSource').value = 'pc_search';
+  setStatus(`已选择 ${u.name || u.red_id}，可以生成 cURL。`);
+}
+
+async function generate() {
+  try {
+    const path = buildPath();
+    const userId = $('userId').value.trim();
+    const source = $('xsecSource').value.trim() || 'pc_user';
+    setStatus('正在生成签名…');
+    const res = await fetch('/sign', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, body: '' })
+    });
+    const sig = await res.json();
+    if (!res.ok) throw new Error(sig.error || '签名失败');
+    $('localCurl').textContent = localCurl(path);
+    $('directCurl').textContent = directCurl(path, sig, userId, source);
+    setStatus('已生成。可直接复制本地代理命令，或填入 Cookie 后使用直连命令。');
+    return { path, sig };
+  } catch (e) {
+    setStatus(String(e.message || e), true);
+    throw e;
+  }
+}
+
+async function run() {
+  try {
+    const { path } = await generate();
+    $('run').disabled = true;
+    setStatus('请求中…');
+    const res = await fetch('/proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, body: '' })
+    });
+    const out = await res.json();
+    const d = out.data || {};
+    const data = d.data || {};
+    const fans = (data.interactions || []).find(x => x.type === 'fans');
+    const nickname = data.basic_info?.nickname || '';
+    $('result').classList.add('show');
+    $('resultMeta').innerHTML =
+      '<span class="pill">HTTP ' + out.status + '</span>' +
+      '<span class="pill">code ' + (d.code ?? '-') + '</span>' +
+      '<span class="pill ' + (d.success ? 'ok' : 'bad') + '">' + (d.success ? 'success' : 'failed') + '</span>' +
+      (nickname ? '<span class="pill">' + escapeHtml(nickname) + '</span>' : '') +
+      (fans ? '<span class="pill">粉丝 ' + escapeHtml(fans.count) + '</span>' : '');
+    $('resultBody').textContent = JSON.stringify(out, null, 2);
+    setStatus('请求完成。');
+  } catch (e) {
+    setStatus(String(e.message || e), true);
+  } finally {
+    $('run').disabled = false;
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+$('searchUser').addEventListener('click', searchUsers);
+$('redId').addEventListener('keydown', e => { if (e.key === 'Enter') searchUsers(); });
+$('gen').addEventListener('click', () => generate().catch(() => {}));
+$('run').addEventListener('click', run);
+$('userId').addEventListener('keydown', e => { if (e.key === 'Enter') generate().catch(() => {}); });
+
+document.querySelectorAll('[data-copy]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const el = $(btn.dataset.copy);
+    try {
+      await navigator.clipboard.writeText(el.textContent);
+      btn.textContent = '已复制';
+      setTimeout(() => btn.textContent = '复制', 1200);
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+  });
+});
+</script>
+</body>
+</html>

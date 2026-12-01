@@ -1,0 +1,29 @@
+services:
+  xhs-sign:
+    build: .
+    image: xhs-sign:latest
+    container_name: xhs-sign
+    restart: unless-stopped
+    # 对外暴露；个人使用可以不加鉴权。
+    # 只在本机使用可改成 "127.0.0.1:18080:18080"。
+    ports:
+      - "${XHS_PORT:-18080}:18080"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 18080
+      XHS_SESSION: /data/session.json
+      XHS_DS: /app/mnsv2_defining_script.js
+      # 可选：设置 AUTH_USER 和 AUTH_PASS 才启用 Basic Auth
+      AUTH_USER: ${AUTH_USER:-}
+      AUTH_PASS: ${AUTH_PASS:-}
+    volumes:
+      # session 已放在项目 data/ 目录；默认直接读取 ./data/session.json
+      - ${XHS_SESSION_FILE:-./data/session.json}:/data/session.json:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:18080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
